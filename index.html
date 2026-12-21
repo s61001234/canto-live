@@ -109,7 +109,9 @@ const $=id=>document.getElementById(id);
 const store={get(k,d){try{return localStorage.getItem("canto."+k)??d}catch{return d}},set(k,v){try{localStorage.setItem("canto."+k,v);return true}catch{return false}}};
 const cfg={key:store.get("key",""),words:store.get("words",""),script:store.get("script","t"),model:store.get("model","gemini-3.5-flash-lite"),size:store.get("size","32"),engine:store.get("engine","google"),relay:store.get("relay",""),pass:store.get("pass","")};
 const HOST="generativelanguage.googleapis.com";
-const EAR="gemini-transcribe-live-1",LISTENER="gemini-3.8-flash";
+const EAR="gemini-transcribe-live-1";
+const LITE="gemini-3.5-flash-lite";
+const THINK={"gemini-3.5-flash-lite":"minimal","gemini-3.6-flash":"minimal","gemini-3.8-flash":"low"}; // lowest level each model accepts
 let dir="c2m",on=false,busy=false,items=[],cur=null;
 let ac,node,stream,wake,ws,ready=false,queue=[],tries=0,sessionT=0,lastSound=0,gen=0,retryT=0;
 
@@ -147,44 +149,55 @@ async function translate(it,text,final,wav){
   const past=items.filter(x=>x!==it&&x.done&&x.said&&!x.demo).slice(-6).map(x=>`${x.heard}\n→ ${x.said}`).join("\n");
   const prompt=(past?`Earlier in the conversation, for context only:\n${past}\n\n`:"")+`Translate this${final?"":" (the speaker has not finished)"}:\n<speech>${text}</speech>`;
   const parts=wav?[{inlineData:{mimeType:"audio/wav",data:wav}},{text:(past?`Earlier in the conversation, for context only:\n${past}\n\n`:"")+`Listen to this recording${final?"":" (the speaker has not finished)"}. Reply with exactly two lines and nothing else:\nT: the Taiwanese as spoken, in Han characters\nM: the Mandarin translation\nIf there is no clear human speech, reply only NONE. Never invent words that were not spoken.`}]:[{text:prompt}];
-  const body=think=>JSON.stringify({systemInstruction:{parts:[{text:rules(it.dir)}]},contents:[{role:"user",parts}],
-    generationConfig:Object.assign({maxOutputTokens:1024},think?{thinkingConfig:{thinkingLevel:think}}:{})});
-  const call=think=>fetch(`https://${HOST}/v1beta/models/${wav?LISTENER:cfg.model}:streamGenerateContent?alt=sse`,{method:"POST",signal:ctl.signal,
-    headers:{"Content-Type":"application/json","x-goog-api-key":cfg.key},body:body(think)});
-  const limit=setTimeout(()=>{ctl.late=true;ctl.abort()},20000);
-  try{
-    let r;
-    for(let n=0;;n++){
-      r=await call(translate.think);
-      if(r.status===400&&translate.think){translate.think=translate.think==="minimal"?"low":"";continue}
-      if(final&&(r.status===429||r.status>=500)&&n<3){await new Promise(z=>setTimeout(z,900*2**n));if(ctl.signal.aborted)return;continue}
-      break}
-    if(!r.ok){ if(r.status===429)guessPause=Date.now()+60000; const e=new Error("http");e.code=r.status;throw e}
+  const body=m=>JSON.stringify({systemInstruction:{parts:[{text:rules(it.dir)}]},contents:[{role:"user",parts}],
+    generationConfig:Object.assign({maxOutputTokens:4096},THINK[m]?{thinkingConfig:{thinkingLevel:THINK[m]}}:{})});
+  // Try the chosen model; if it is busy or silent for 7 s, move to the next one.
+  const plan=!final?[LITE]:cfg.model===LITE?[LITE,"gemini-3.6-flash",LITE]:[cfg.model,LITE,"gemini-3.6-flash"];
+  let last={code:0,note:""};
+  for(let n=0;n<plan.length;n++){
+    const step=new AbortController(),stopStep=()=>step.abort();ctl.signal.addEventListener("abort",stopStep);
+    let late=false;const wait=setTimeout(()=>{late=true;step.abort()},7000);
+    try{
+      const res=await run(plan[n],step.signal,()=>clearTimeout(wait));
+      if(res!=="retry")return;
+    }catch(e){
+      if(ctl.signal.aborted||seq!==it.seq)return;
+      if(e.code===400&&THINK[plan[n]]&&/think/i.test(e.note||"")){THINK[plan[n]]="";n--;continue}
+      last={code:e.code||0,note:e.note||(late?"too slow":"no connection")};
+      if(e.code===429)guessPause=Date.now()+60000;
+      if(e.code===401||e.code===403||/api key/i.test(last.note))break;
+      if(n<plan.length-1&&!late)await new Promise(z=>setTimeout(z,500*(n+1)));
+      if(seq!==it.seq)return;
+    }finally{clearTimeout(wait);ctl.signal.removeEventListener("abort",stopStep)}
+  }
+  if(final&&seq===it.seq){it.done=true;it.said="";it.out.textContent="";fail(it,text,last,wav)}
+  async function run(model,signal,alive){
+    const r=await fetch(`https://${HOST}/v1beta/models/${model}:streamGenerateContent?alt=sse`,{method:"POST",signal,headers:{"Content-Type":"application/json","x-goog-api-key":cfg.key},body:body(model)});
+    if(!r.ok){const e=new Error("http");e.code=r.status;try{const j=JSON.parse(await r.text());e.note=((Array.isArray(j)?j[0]:j).error?.message||"").slice(0,140)}catch{}throw e}
     const rd=r.body.getReader(),dec=new TextDecoder();let buf="",acc="";
     const eat=line=>{if(!line.startsWith("data:"))return;let j;try{j=JSON.parse(line.slice(5))}catch{return}
       for(const p of j.candidates?.[0]?.content?.parts||[])if(p.text&&!p.thought)acc+=p.text;
-      if(seq!==it.seq||!acc.trim())return;
+      if(seq!==it.seq||!acc.trim())return;alive();
       if(wav){const h=heardOf(acc);if(h.t&&(final||h.t.length>=it.heard.length*.6))it.heard=h.t;if(h.m&&(final||h.m.length>=it.said.length*.6))it.said=h.m;paint(it)}
       else if(final||acc.length>=it.said.length*.6){it.said=acc.trim();paint(it)}};
     for(;;){const{done,value}=await rd.read();buf+=done?dec.decode():dec.decode(value,{stream:true});
       const lines=buf.split(/\r?\n/);buf=done?"":lines.pop();lines.forEach(eat);if(done)break}
     if(seq!==it.seq)return;
-    if(wav){const h=heardOf(acc);if(h.m){it.said=h.m;it.heard=h.t||it.heard}else if(final){if(/NONE/.test(acc)||!it.said){drop(it);return}}}
-    else if(acc.trim())it.said=acc.trim();else if(final)throw new Error("empty");
+    if(wav){const h=heardOf(acc);
+      if(h.m){it.said=h.m;it.heard=h.t||it.heard}
+      else if(final&&/NONE/.test(acc)){it.said="";it.out.textContent="";it.src.textContent="No clear speech heard";it.el.classList.remove("guess");setTimeout(()=>drop(it),4000);return}
+      else if(final){const e=new Error("empty");e.note="empty answer";throw e}
+    }else if(acc.trim())it.said=acc.trim();else if(final){const e=new Error("empty");e.note="empty answer";throw e}
     if(final){it.done=true;it.el.classList.remove("guess");addSpeak(it)}
     paint(it);
-  }catch(e){
-    if(seq!==it.seq||(e.name==="AbortError"&&!ctl.late))return;
-    if(final){it.done=true;it.said="";it.out.textContent="";fail(it,text,e.code,wav)}
-  }finally{clearTimeout(limit)}
+  }
 }
-translate.think="minimal";
 function heardOf(a){return{t:(a.match(/^\s*T[:：]\s*(.*)$/m)?.[1]||"").trim(),m:(a.match(/^\s*M[:：]\s*([\s\S]*)$/m)?.[1]||"").trim()}}
 function drop(it){it.seq++;it.el.remove();items=items.filter(x=>x!==it);if(!items.length){$("empty").hidden=false;$("clear").hidden=true}}
-function fail(it,text,code,wav){
+function fail(it,text,why,wav){const code=why.code;
   it.el.querySelector(".err")?.remove();
   const d=document.createElement("div");d.className="err";
-  d.append(code===429?"Google's usage limit was reached. ":code===401||code===403?"Google did not accept the key. ":"This line did not translate. ");
+  d.append(code===429?"Google's usage limit was reached. ":code===401||code===403?"Google did not accept the key. ":`This line did not translate (${[code||"",why.note].filter(Boolean).join(": ")}). `);
   const b=document.createElement("button");b.className="txt";b.textContent="Try again";b.onclick=()=>{d.remove();translate(it,text,true,wav)};d.append(b);it.el.prepend(d)}
 function guess(it){ // translate unfinished speech, at most every 1.5 s
   if(it.timer||it.done)return;
