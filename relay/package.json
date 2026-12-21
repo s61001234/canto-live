@@ -1,0 +1,12 @@
+{
+  "name": "canto-relay",
+  "private": true,
+  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
+  "devDependencies": { "wrangler": "^4.0.0" },
+  "cloudflare": {
+    "bindings": {
+      "QWEN_API_KEY": { "description": "Your Alibaba Cloud Model Studio key (Singapore region)" },
+      "PASSCODE": { "description": "Make up a passcode of at least 8 characters. You will type the same one into Canto Live." }
+    }
+  }
+}
