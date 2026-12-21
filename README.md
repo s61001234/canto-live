@@ -1,8 +1,9 @@
 # Canto Live
 
-Live Cantonese to Mandarin interpreter for iPhone: https://s61001234.github.io/canto-live/
+Live Cantonese and Taiwanese to Mandarin interpreter for iPhone: https://s61001234.github.io/canto-live/
 
 - Google Gemini or Qwen writes down the speech. Google Gemini translates it.
+- Taiwanese (Hokkien) with Google works one phrase at a time, because Google's live service does not list it.
 - Keys are never stored in this project. The Google key stays in the browser. The Qwen key stays in the relay.
 - The Qwen option needs the small relay in `relay/`, because a web page cannot sign in to Qwen's live service by itself.
 
