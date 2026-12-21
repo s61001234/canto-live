@@ -76,7 +76,7 @@ a{color:var(--green)}
 </style>
 </head>
 <body>
-<header class="top"><h1>廣東話台語 Cantonese Taiwanese Live</h1><div class="hr"><select id="engine" aria-label="Speech service"><option value="google">Google</option><option value="qwen">Qwen</option><option value="breeze">Breeze 台語</option></select><button class="txt" id="export" hidden>Save</button><button class="txt" id="clear" hidden>Clear</button><button class="txt" id="open">Settings</button></div></header>
+<header class="top"><h1>廣東話台語 Cantonese Taiwanese Live</h1><div class="hr"><select id="engine" aria-label="Speech service"><option value="google">Google</option><option value="qwen">Qwen</option><option value="breeze">Breeze 台語</option><option value="mac">My Mac 台語</option></select><button class="txt" id="export" hidden>Save</button><button class="txt" id="clear" hidden>Clear</button><button class="txt" id="open">Settings</button></div></header>
 <main id="feed" aria-live="off">
   <div class="empty" id="empty"><h2 id="eh"></h2><p id="ep"></p><button class="txt" id="demo" style="padding-left:0">Show me an example</button></div>
 </main>
@@ -106,6 +106,14 @@ a{color:var(--green)}
       <input id="hf" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="hf_...">
       <div id="bmsg" role="status"></div>
       <p>Breeze is a Taiwanese speech model from MediaTek. The page filled in here is run by someone else, and your recordings go to it, so keep private talk off it. It allows very little use per day without a token. When Breeze is unavailable, Google takes over.</p></div>
+    <div class="f"><label for="mac">My Mac address (Taiwanese only)</label>
+      <input id="mac" type="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://your-mac.tail1234.ts.net">
+      <label for="macpass" style="margin-top:12px">My Mac passcode</label>
+      <input id="macpass" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="macm" style="margin-top:12px">Model on my Mac</label>
+      <select id="macm"><option value="breeze">Breeze (Taiwan Taiwanese)</option><option value="qwen">Qwen3-ASR (Xiamen, Quanzhou and other Minnan)</option></select>
+      <div id="mmsg" role="status"></div>
+      <p>Your Mac at home writes down the Taiwanese, so recordings stay with you. It works while the Mac is on, awake, online and plugged in. If it does not answer, Google takes over.</p></div>
     <div class="f"><label for="words">Family names and words</label>
       <textarea id="words" placeholder="阿公 = 爺爺&#10;飲茶 = 去茶樓吃點心"></textarea>
       <p>One per line. Add " = " and a meaning if you like. This helps with names and places.</p></div>
@@ -117,7 +125,7 @@ a{color:var(--green)}
     <div class="f"><h2 class="lab">Saved sessions</h2><div id="hist"></div>
       <p>Each time you tap Stop, that session's lines are kept here, on this phone only (the latest 40). Deleting the app icon erases them. Save sends a text file to Files, Notes or email.</p></div>
     <button class="go2" id="save">Save</button>
-    <p style="color:var(--soft);font-size:15px">Version 12-21-2026 E</p>
+    <p style="color:var(--soft);font-size:15px">Version 12-21-2026 F</p>
   </form>
 </div>
 <script>
@@ -127,13 +135,14 @@ const store={get(k,d){try{return localStorage.getItem("canto."+k)??d}catch{retur
 const cfg={key:store.get("key",""),words:store.get("words",""),script:store.get("script","t"),model:store.get("model","gemini-3.8-flash"),size:store.get("size","32"),engine:store.get("engine","google"),relay:store.get("relay",""),pass:store.get("pass","")};
 if(store.get("m2","")!=="1"){cfg.model="gemini-3.8-flash";store.set("model",cfg.model);store.set("m2","1")}
 const BZ="https://suko-whisper-taiwanese-demo.hf.space";
-Object.assign(cfg,{bz:store.get("bz",BZ),hf:store.get("hf","")});
+Object.assign(cfg,{bz:store.get("bz",BZ),hf:store.get("hf",""),mac:store.get("mac",""),macpass:store.get("macpass",""),macm:store.get("macm","breeze")});
 const HOST="generativelanguage.googleapis.com";
 const EAR="gemini-transcribe-live-1";
 const LITE="gemini-3.5-flash-lite";
 const THINK={"gemini-3.5-flash-lite":"minimal","gemini-3.6-flash":"minimal","gemini-3.8-flash":"low"}; // lowest level each model accepts
-const eng=()=>cfg.engine==="breeze"&&dir!=="t2m"?"google":cfg.engine; // Breeze only knows Taiwanese
-const NAME={google:"Google",qwen:"Qwen",breeze:"Breeze"};
+const byClip=e=>e==="breeze"||e==="mac";
+const eng=()=>byClip(cfg.engine)&&dir!=="t2m"?"google":cfg.engine; // Breeze and My Mac are for Taiwanese only
+const NAME={google:"Google",qwen:"Qwen",breeze:"Breeze",mac:"My Mac"};
 let dir="c2m",on=false,busy=false,items=[],cur=null;
 let ac,node,stream,wake,ws,ready=false,queue=[],tries=0,sessionT=0,lastSound=0,heardAny=false,hidAt=0,gen=0,retryT=0;
 
@@ -251,17 +260,29 @@ function feed(buf,l){ // each buf is 0.1 s
   if(ph.voice>=5&&!ph.it){ph.it=newItem();ph.it.out.textContent="…"}}
 function endPhrase(){const p=ph;ph=null;if(!p||!p.buf.length)return;
   if(p.voice<4){if(p.it)drop(p.it);return}
-  const it=p.it||newItem();it.closed=true;if(!it.said)it.out.textContent="…";$("feed").scrollTop=$("feed").scrollHeight;const wav=wavOf(p.buf);if(eng()==="breeze")breeze(it,wav);else translate(it,"",true,wav)}
-/* Breeze runs on a Gradio page: upload the clip, ask for the text, read the answer. One clip at a time. */
-let bzLine=Promise.resolve(),bzRest=0,bzWhy="";
-function breeze(it,wav){const seq=++it.seq;
+  const it=p.it||newItem();it.closed=true;if(!it.said)it.out.textContent="…";$("feed").scrollTop=$("feed").scrollHeight;const wav=wavOf(p.buf);if(byClip(eng()))breeze(it,wav);else translate(it,"",true,wav)}
+/* Breeze (a Gradio page) and My Mac each take one finished clip at a time and send back the text. */
+let bzLine=Promise.resolve(),bzRest=0,bzWhy="",macRest=0,macWhy="";
+function breeze(it,wav){const seq=++it.seq,mac=eng()==="mac";
   bzLine=bzLine.then(async()=>{if(seq!==it.seq)return;
-    try{if(Date.now()<bzRest)throw new Error("resting");const t=await askBreeze(wav);if(seq!==it.seq)return;
+    try{if(Date.now()<(mac?macRest:bzRest))throw new Error("resting");const t=await(mac?askMac(wav):askBreeze(wav));if(seq!==it.seq)return;
       if(!t){it.out.textContent="";it.src.textContent="No clear speech heard";setTimeout(()=>drop(it),4000);return}
+      if(mac){macWhy="";it.by="My Mac ("+(cfg.macm==="qwen"?"Qwen3-ASR":"Breeze")+")"}
       it.raw=it.heard=it.said=t;paint(it);translate(it,t,true)
     }catch(e){if(seq!==it.seq)return;
+      if(mac){if(e.message!=="resting"){macWhy=/^403/.test(e.message)?"the passcode does not match":/^503/.test(e.message)?"the model on your Mac is still loading or not installed":/^5/.test(e.message)?"your Mac had a problem with that clip":"your Mac did not answer (asleep, offline or busy)";macRest=Date.now()+(/^5/.test(e.message)&&!/^503/.test(e.message)?0:30000)}
+        it.by="Google, because "+macWhy;translate(it,"",true,wav);return}
       if(e.message!=="resting"){const q=/quota|limit/i.test(e.message),left=e.message.match(/(\d+(?:\.\d+)?)\s*s(?:econds)?\s*left/i);bzWhy=q?(/sign[- ]?(up|in)|log ?in|unlogged|anonymous/i.test(e.message)?"reached the limit for visitors without an account, so the token was not counted":"reached its daily limit"+(left?` (${Math.round(left[1])} seconds left today)`:"")):/^40[13]/.test(e.message)?"did not accept the token":"did not answer";bzRest=Date.now()+(q?600000:120000)}
       it.by="Google, because Breeze "+bzWhy;translate(it,"",true,wav)}})}
+async function askMac(wav){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
+  try{const w=vocab().join(" ").slice(0,300);
+    const r=await fetch(cfg.mac+"/transcribe?lang=t2m&model="+encodeURIComponent(cfg.macm),{method:"POST",signal:c.signal,
+      headers:{"x-canto-pass":cfg.macpass,"Content-Type":"audio/wav",...(w?{"x-canto-words":hex(w)}:{})},
+      body:new Blob([Uint8Array.from(atob(wav),x=>x.charCodeAt(0))],{type:"audio/wav"})});
+    if(!r.ok)throw new Error(r.status+" "+(await r.text().catch(()=>"")).slice(0,200));
+    return String((await r.json()).text||"").replace(/\s+/g,"").trim()
+  }finally{clearTimeout(t)}}
 async function askBreeze(wav){
   const base=cfg.bz+"/gradio_api",h=cfg.hf?{Authorization:"Bearer "+cfg.hf}:{},c=new AbortController(),t=setTimeout(()=>c.abort(),30000);
   const ok=async r=>{if(!r.ok)throw new Error(r.status+" "+(await r.text().catch(()=>"")).slice(0,200));return r};
@@ -337,6 +358,7 @@ registerProcessor("p",P)`;
 async function start(){
   if(!cfg.key){openPanel();return}
   if(cfg.engine==="qwen"&&!cfg.relay){openPanel();$("relay").focus();return}
+  if(cfg.engine==="mac"&&!cfg.mac){openPanel();$("mac").focus();return}
   if(busy)return;busy=true;$("go").disabled=true;status("Starting");
   try{
     ac=new(window.AudioContext||window.webkitAudioContext)();const resumed=ac.resume();
@@ -376,12 +398,13 @@ $("d1").onclick=()=>setDir("c2m");$("d2").onclick=()=>setDir("m2c");$("d3").oncl
 
 $("engine").onchange=()=>{if(on)settle();ph=null;bzRest=0;cfg.engine=$("engine").value;store.set("engine",cfg.engine);
   if(cfg.engine==="qwen"&&!cfg.relay){if(on)stop();openPanel();$("qmsg").textContent="Add your relay address and passcode to use Qwen.";$("relay").focus();return}
-  if(cfg.engine==="breeze"&&dir!=="t2m")setDir("t2m");
-  if(on){status("Switching");rotate()}else status(cfg.engine==="breeze"?"Breeze: clips go to a public test page":"Using "+NAME[cfg.engine])};
+  if(cfg.engine==="mac"&&!cfg.mac){if(on)stop();openPanel();$("mmsg").textContent="Add your Mac address and passcode to use My Mac.";$("mac").focus();return}
+  if(byClip(cfg.engine)&&dir!=="t2m")setDir("t2m");macRest=0;
+  if(on){status("Switching");rotate()}else status(cfg.engine==="breeze"?"Breeze: clips go to a public test page":cfg.engine==="mac"?"My Mac: Taiwanese goes to your Mac at home":"Using "+NAME[cfg.engine])};
 /* ---------- settings ---------- */
-function openPanel(){showHist();for(const k of["key","words","script","model","size","relay","pass","bz","hf"])$(k).value=cfg[k];$("keymsg").textContent=$("qmsg").textContent=$("bmsg").textContent="";$("panel").hidden=false;$("close").focus()}
+function openPanel(){showHist();for(const k of["key","words","script","model","size","relay","pass","bz","hf","mac","macpass","macm"])$(k).value=cfg[k];$("keymsg").textContent=$("qmsg").textContent=$("bmsg").textContent=$("mmsg").textContent="";$("panel").hidden=false;$("close").focus()}
 $("open").onclick=openPanel;
-$("close").onclick=()=>{$("panel").hidden=true;if(!cfg.relay&&cfg.engine==="qwen")useGoogle();applyLook()};
+$("close").onclick=()=>{$("panel").hidden=true;if(!cfg.relay&&cfg.engine==="qwen"||!cfg.mac&&cfg.engine==="mac")useGoogle();applyLook()};
 $("size").oninput=()=>document.documentElement.style.setProperty("--size",$("size").value+"px");
 $("form").onsubmit=async e=>{e.preventDefault();const k=$("key").value.trim(),msg=$("keymsg");
   if(k&&k!==cfg.key){msg.style.color="";msg.textContent="Checking the key";$("save").disabled=true;
@@ -398,13 +421,22 @@ $("form").onsubmit=async e=>{e.preventDefault();const k=$("key").value.trim(),ms
   let bz=$("bz").value.trim().replace(/\/+$/,"")||BZ;const sp=bz.match(/huggingface\.co\/spaces\/([^/]+)\/([^/?#]+)/);
   if(sp)bz="https://"+(sp[1]+"-"+sp[2]).toLowerCase().replace(/[^a-z0-9]+/g,"-")+".hf.space";
   if(!/^https:\/\/[a-z0-9-]+\.hf\.space$/.test(bz)&&!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(bz)){$("bmsg").style.color="var(--red)";$("bmsg").textContent="Use a Hugging Face Space address.";$("bz").focus();return}
+  let mac=$("mac").value.trim().replace(/\/+$/,"");if(mac&&!/^https?:\/\//.test(mac))mac="https://"+mac;const macpass=$("macpass").value.trim(),mm=$("mmsg");let macNote="";
+  if(mac&&!/^https:\/\/[^/\s]+$/.test(mac)&&!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(mac)){mm.style.color="var(--red)";mm.textContent="Use the https address your Mac showed, like https://name.tail1234.ts.net";$("mac").focus();return}
+  if(mac&&(mac!==cfg.mac||macpass!==cfg.macpass||$("macm").value!==cfg.macm)){mm.style.color="";mm.textContent="Checking your Mac";$("save").disabled=true;let bad="";
+    try{const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);const r=await fetch(mac+"/check",{headers:{"x-canto-pass":macpass},signal:c.signal});clearTimeout(t);
+      if(r.status===403)bad="The passcode does not match the one your Mac showed.";
+      else if(!r.ok)bad="That address answered, but it is not the Canto helper.";
+      else{const st=((await r.json().catch(()=>({}))).models||{})[$("macm").value]||"unknown";macNote=" Your Mac answered. "+($("macm").value==="qwen"?"Qwen3-ASR":"Breeze")+" is "+st+".";if(st==="not installed"||st==="failed")bad="Your Mac answered, but "+($("macm").value==="qwen"?"Qwen3-ASR":"Breeze")+" is "+st+" there."}}
+    catch{bad="Could not reach your Mac. Check that it is on, awake and online, and that the address is right."}
+    $("save").disabled=false;if(bad){mm.style.color="var(--red)";mm.textContent=bad;$("mac").focus();return}}
   const hf=$("hf").value.trim();let hfNote="";
   if(hf&&hf!==cfg.hf){$("bmsg").style.color="";$("bmsg").textContent="Checking the token";
     try{const r=await fetch("https://huggingface.co/api/whoami-v2",{headers:{Authorization:"Bearer "+hf}});
       if(r.status===401){$("bmsg").style.color="var(--red)";$("bmsg").textContent="Hugging Face did not accept this token. Copy it again.";$("hf").focus();return}
       if(r.ok){const j=await r.json().catch(()=>({}));hfNote=` Hugging Face token works${j.name?" for "+j.name:""}.`}}catch{}}
-  cfg.key=k;cfg.relay=rel;cfg.pass=pass;cfg.bz=bz;cfg.hf=$("hf").value.trim();bzRest=0;if(!rel&&cfg.engine==="qwen")useGoogle();let ok=true;for(const f of["words","script","model","size"])cfg[f]=$(f).value;for(const f in cfg)ok=store.set(f,cfg[f])&&ok;
-  $("panel").hidden=true;applyLook();if(on)rotate();else status(ok?"Saved."+hfNote:"Saved for now. This browser will forget it when closed.",!ok)};
+  cfg.key=k;cfg.relay=rel;cfg.pass=pass;cfg.bz=bz;cfg.hf=$("hf").value.trim();cfg.mac=mac;cfg.macpass=macpass;bzRest=macRest=0;if(!rel&&cfg.engine==="qwen"||!mac&&cfg.engine==="mac")useGoogle();let ok=true;for(const f of["words","script","model","size","macm"])cfg[f]=$(f).value;for(const f in cfg)ok=store.set(f,cfg[f])&&ok;
+  $("panel").hidden=true;applyLook();if(on)rotate();else status(ok?"Saved."+macNote+hfNote:"Saved for now. This browser will forget it when closed.",!ok)};
 $("clear").onclick=()=>{items.forEach(i=>{i.ctl?.abort();clearTimeout(i.timer);i.closed=true;i.seq++;i.el.remove()});items=[];cur=null;if(ph)ph.it=null;$("empty").hidden=false;$("clear").hidden=true};
 $("demo").onclick=()=>{const T=cfg.script==="t";
   [["你哋食咗飯未呀？",T?"你們吃飯了沒有？":"你们吃饭了没有？"],["聽日得閒就嚟我度飲茶啦。",T?"明天有空的話，就來我這裡喝茶吃點心吧。":"明天有空的话，就来我这里喝茶吃点心吧。"]].forEach(([h,s])=>{const i=newItem();i.demo=i.done=true;i.heard=h;i.said=s;i.el.classList.remove("guess");paint(i)});status("Example only. Tap Clear to remove it.")};
