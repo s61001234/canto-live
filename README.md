@@ -1,4 +1,4 @@
-# Canto Live
+# 廣東話台語 Cantonese Taiwanese Live
 
 Live Cantonese and Taiwanese to Mandarin interpreter for iPhone: https://s61001234.github.io/canto-live/
 

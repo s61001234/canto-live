@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Canto Live</title>
+<title>廣東話台語 Cantonese Taiwanese Live</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Canto Live">
+<meta name="apple-mobile-web-app-title" content="廣東話台語">
 <meta name="theme-color" content="#ffffff">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
@@ -24,7 +24,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 [hidden]{display:none!important}
 header{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 6px) 18px 6px;border-bottom:1px solid var(--line)}
 h1{font-size:19px;margin:0;font-weight:600}
-.hr{display:flex;align-items:center}
+.top{flex-wrap:wrap}
+.top h1{width:100%;font-size:18px;line-height:1.35;padding:4px 0 8px}
+.hr{display:flex;align-items:center;width:100%}
+#engine{margin-right:auto}
 #engine{border:1px solid #87968e;border-radius:6px;background:#fff;min-height:44px;padding:0 6px;font-weight:600;color:var(--green)}
 .by{font-weight:600}
 .txt{background:none;border:0;padding:0 8px;min-height:44px;color:var(--green);font-weight:600}
@@ -68,7 +71,7 @@ a{color:var(--green)}
 </style>
 </head>
 <body>
-<header><h1>Canto Live</h1><div class="hr"><select id="engine" aria-label="Speech service"><option value="google">Google</option><option value="qwen">Qwen</option></select><button class="txt" id="clear" hidden>Clear</button><button class="txt" id="open">Settings</button></div></header>
+<header class="top"><h1>廣東話台語 Cantonese Taiwanese Live</h1><div class="hr"><select id="engine" aria-label="Speech service"><option value="google">Google</option><option value="qwen">Qwen</option></select><button class="txt" id="clear" hidden>Clear</button><button class="txt" id="open">Settings</button></div></header>
 <main id="feed" aria-live="off">
   <div class="empty" id="empty"><h2 id="eh"></h2><p id="ep"></p><button class="txt" id="demo" style="padding-left:0">Show me an example</button></div>
 </main>
