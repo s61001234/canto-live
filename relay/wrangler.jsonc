@@ -5,6 +5,7 @@
   "observability": { "enabled": false },
   "vars": {
     "ALLOWED_ORIGIN": "https://s61001234.github.io",
-    "QWEN_URL": "https://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime"
+    "QWEN_URL": "https://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime",
+    "QWEN_LT_URL": "https://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-livetranslate-flash-realtime"
   }
 }
